@@ -4,7 +4,7 @@
 
 [▶ Watch the 90-second demo](DEMO_VIDEO_LINK) · [Portfolio](https://mannatkaur123.github.io)
 
-![Weekly report email](screenshots/report-email.png)
+![Weekly report email](screenshots/email-chart.png)
 
 ## Why I built it
 
@@ -24,9 +24,9 @@ Ask questions in plain English: *"Who hasn't paid yet?"*, *"Which are more than 
 
 | Report email | Reminder draft | Chat assistant |
 |---|---|---|
-| ![](screenshots/report-email.png) | ![](screenshots/reminder-draft.png) | ![](screenshots/chat.png) |
+| ![](screenshots/email-chart.png) | ![](screenshots/reminder-draft.png) | ![](screenshots/chat.png) |
 
-![n8n workflow](screenshots/workflow.png)
+![n8n workflow](screenshots/workflow-n8n.png)
 
 ## Design decisions
 
