@@ -1,0 +1,355 @@
+{
+  "name": "AI Accounts Receivable Copilot",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Accounts Receivable Copilot\n**What it does (every Monday 8am, or click Run):**\n1. Reads invoices from Google Sheets\n2. Calculates exact KPIs + aging buckets in code (no AI math)\n3. AI writes an executive summary from those numbers\n4. Emails you an HTML report with KPI cards, chart and a CSV attachment\n5. AI drafts a personalized reminder for every invoice 30+ days overdue, saved to Gmail **Drafts** for you to review (never auto-sent)\n\n### Setup\n- **Read Invoices**: Google Sheets credential, sheet URL, tab\n- Both **Chat Model** nodes: OpenAI credential\n- **Send Report** + **Save Reminder Draft**: Gmail credential\n- **Send Report**: put YOUR email in To\n- Click **Execute workflow** to test",
+        "height": 460,
+        "width": 480
+      },
+      "id": "c1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Run Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Every Monday 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "options": {}
+      },
+      "id": "c1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Read Invoices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst today = new Date(); today.setHours(0, 0, 0, 0);\nconst DAY = 86400000;\nconst num = v => typeof v === 'number' ? v : (parseFloat(String(v ?? '').replace(/[^0-9.\\-]/g, '')) || 0);\nconst isPaid = r => String(r['Status'] || '').trim().toLowerCase() === 'paid';\n\nconst unpaid = rows.filter(r => !isPaid(r)).map(r => {\n  const due = new Date(r['Due Date']);\n  const daysOverdue = isNaN(due) ? 0 : Math.max(0, Math.floor((today - due) / DAY));\n  return {\n    customerId: r['Customer ID'], name: r['Name'], email: r['Email'],\n    invoice: r['Invoice Number'], amount: num(r['Amount']),\n    dueDate: r['Due Date'], daysOverdue\n  };\n}).sort((a, b) => b.daysOverdue - a.daysOverdue);\n\nconst buckets = { 'Not yet due': 0, '1-30 days': 0, '31-60 days': 0, '60+ days': 0 };\nfor (const u of unpaid) {\n  const k = u.daysOverdue === 0 ? 'Not yet due' : u.daysOverdue <= 30 ? '1-30 days' : u.daysOverdue <= 60 ? '31-60 days' : '60+ days';\n  buckets[k] += u.amount;\n}\n\nconst totalOutstanding = unpaid.reduce((s, u) => s + u.amount, 0);\nconst totalPaid = rows.filter(isPaid).reduce((s, r) => s + num(r['Amount']), 0);\nconst collectionRate = (totalPaid + totalOutstanding) ? totalPaid / (totalPaid + totalOutstanding) : 0;\n\nconst chart = {\n  type: 'bar',\n  data: { labels: Object.keys(buckets), datasets: [{ label: 'Outstanding ($)', data: Object.values(buckets).map(v => Math.round(v)), backgroundColor: ['#9ca3af', '#facc15', '#fb923c', '#ef4444'] }] },\n  options: { legend: { display: false }, title: { display: true, text: 'Outstanding balance by age' } }\n};\nconst chartUrl = 'https://quickchart.io/chart?w=600&h=320&c=' + encodeURIComponent(JSON.stringify(chart));\n\nreturn [{\n  json: {\n    reportDate: today.toISOString().slice(0, 10),\n    invoiceCount: rows.length,\n    unpaidCount: unpaid.length,\n    overdueCount: unpaid.filter(u => u.daysOverdue > 0).length,\n    totalOutstanding,\n    totalPaid,\n    collectionRatePct: Math.round(collectionRate * 1000) / 10,\n    buckets,\n    topDebtors: unpaid.slice().sort((a, b) => b.amount - a.amount).slice(0, 5),\n    unpaid,\n    overdue30: unpaid.filter(u => u.daysOverdue > 30),\n    chartUrl\n  }\n}];\n"
+      },
+      "id": "c1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Analyze Invoices",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a finance analyst. Write a short executive summary (4-6 sentences, plain text, no headings or bullet symbols) of this accounts receivable snapshot for a small business owner.\n\nUse ONLY these exact numbers; do not calculate new totals:\n{{ JSON.stringify({ reportDate: $json.reportDate, totalOutstanding: $json.totalOutstanding, unpaidCount: $json.unpaidCount, overdueCount: $json.overdueCount, collectionRatePct: $json.collectionRatePct, agingBuckets: $json.buckets, topDebtors: $json.topDebtors.map(d => ({ name: d.name, amount: d.amount, daysOverdue: d.daysOverdue })), invoices30PlusOverdue: $json.overdue30.length }) }}\n\nCover: overall health, where the risk is concentrated (aging + top debtors by name), and 1-2 concrete actions for this week."
+      },
+      "id": "c1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Write Executive Summary",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        740,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "id": "c1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Chat Model (Summary)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        740,
+        40
+      ],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $('Analyze Invoices').first().json;\nconst summary = $input.first().json.text || '';\nconst money = n => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });\nconst esc = t => String(t ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));\n\nconst rowsHtml = s.unpaid.map(u => `<tr>\n  <td style=\"padding:6px 10px;border-bottom:1px solid #eee\">${esc(u.name)}</td>\n  <td style=\"padding:6px 10px;border-bottom:1px solid #eee\">${esc(u.invoice)}</td>\n  <td style=\"padding:6px 10px;border-bottom:1px solid #eee;text-align:right\">${money(u.amount)}</td>\n  <td style=\"padding:6px 10px;border-bottom:1px solid #eee\">${esc(u.dueDate)}</td>\n  <td style=\"padding:6px 10px;border-bottom:1px solid #eee;text-align:right;color:${u.daysOverdue > 30 ? '#dc2626' : '#111'}\">${u.daysOverdue}</td>\n</tr>`).join('');\n\nconst kpi = (label, value) => `<td style=\"padding:12px 16px;background:#f5f5f4;border-radius:8px\"><div style=\"font-size:12px;color:#666\">${label}</div><div style=\"font-size:20px;font-weight:600\">${value}</div></td>`;\n\nconst html = `<div style=\"font-family:Arial,sans-serif;max-width:680px;color:#111\">\n  <h2 style=\"margin-bottom:4px\">Accounts Receivable Report</h2>\n  <div style=\"color:#666;margin-bottom:16px\">${s.reportDate}</div>\n  <table cellspacing=\"8\"><tr>\n    ${kpi('Outstanding', money(s.totalOutstanding))}\n    ${kpi('Unpaid invoices', s.unpaidCount)}\n    ${kpi('Overdue', s.overdueCount)}\n    ${kpi('Collection rate', s.collectionRatePct + '%')}\n  </tr></table>\n  <h3>Summary</h3>\n  <p style=\"line-height:1.5\">${esc(summary).replace(/\\n/g, '<br>')}</p>\n  <img src=\"${s.chartUrl}\" width=\"600\" alt=\"Outstanding by age\" style=\"max-width:100%\">\n  <h3>Unpaid invoices</h3>\n  <table style=\"border-collapse:collapse;width:100%;font-size:14px\">\n    <tr style=\"background:#f5f5f4;text-align:left\"><th style=\"padding:6px 10px\">Customer</th><th style=\"padding:6px 10px\">Invoice</th><th style=\"padding:6px 10px;text-align:right\">Amount</th><th style=\"padding:6px 10px\">Due</th><th style=\"padding:6px 10px;text-align:right\">Days overdue</th></tr>\n    ${rowsHtml}\n  </table>\n  <p style=\"color:#666;font-size:13px;margin-top:16px\">${s.overdue30.length} reminder draft(s) for invoices 30+ days overdue are waiting in your Gmail Drafts for review. Full list attached as CSV.</p>\n</div>`;\n\nconst csvEsc = v => `\"${String(v ?? '').replace(/\"/g, '\"\"')}\"`;\nconst csv = ['Name,Email,Invoice,Amount,Due Date,Days Overdue',\n  ...s.unpaid.map(u => [u.name, u.email, u.invoice, u.amount, u.dueDate, u.daysOverdue].map(csvEsc).join(','))\n].join('\\n');\n\nreturn [{\n  json: { html, subject: `AR Report ${s.reportDate}: ${money(s.totalOutstanding)} outstanding (${s.unpaidCount} invoices)` },\n  binary: {\n    data: {\n      data: Buffer.from(csv, 'utf8').toString('base64'),\n      mimeType: 'text/csv',\n      fileName: `unpaid_invoices_${s.reportDate}.csv`,\n      fileExtension: 'csv'\n    }\n  }\n}];\n"
+      },
+      "id": "c1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Build Report Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "c1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1300,
+        -160
+      ],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "overdue30",
+        "options": {}
+      },
+      "id": "c1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Split 30+ Days Overdue",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        740,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a payment reminder email body (plain text, no subject line) to a customer.\n\nCustomer: {{ $json.name }}\nInvoice: {{ $json.invoice }}\nAmount: ${{ $json.amount }}\nDue date: {{ $json.dueDate }}\nDays overdue: {{ $json.daysOverdue }}\n\nTone: polite and professional. If 30-45 days overdue, keep it friendly (they may have missed it). If over 45 days, be firmer and ask them to reply with a payment date. Keep it under 120 words. Offer to resend the invoice. Sign off as \"[Your Name]\". Do not invent late fees, policies or payment links."
+      },
+      "id": "c1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Write Reminder",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1000,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "id": "c1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Chat Model (Reminders)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1000,
+        460
+      ],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Payment reminder: ' + $('Split 30+ Days Overdue').item.json.invoice }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {
+          "sendTo": "={{ $('Split 30+ Days Overdue').item.json.email }}"
+        }
+      },
+      "id": "c1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Save Reminder Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1300,
+        260
+      ],
+      "credentials": {}
+    }
+  ],
+  "connections": {
+    "Run Now": {
+      "main": [
+        [
+          {
+            "node": "Read Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8am": {
+      "main": [
+        [
+          {
+            "node": "Read Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoices": {
+      "main": [
+        [
+          {
+            "node": "Analyze Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Invoices": {
+      "main": [
+        [
+          {
+            "node": "Write Executive Summary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split 30+ Days Overdue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model (Summary)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Executive Summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Executive Summary": {
+      "main": [
+        [
+          {
+            "node": "Build Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report Email": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split 30+ Days Overdue": {
+      "main": [
+        [
+          {
+            "node": "Write Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model (Reminders)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Reminder",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Reminder": {
+      "main": [
+        [
+          {
+            "node": "Save Reminder Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

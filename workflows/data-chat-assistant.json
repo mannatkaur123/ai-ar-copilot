@@ -1,0 +1,131 @@
+{
+  "name": "Data Chat Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Data Chat Assistant\nChat with your customer spreadsheet in plain English. Ask questions, get answers, and say \"email it to me\" to get the result in your inbox.\n\n### Setup\n1. Import **customers_sample.csv** into a new Google Sheet (or use your own sheet)\n2. **Read Customer Data**: connect Google Sheets, paste your sheet URL, pick the tab\n3. **OpenAI Chat Model**: pick your OpenAI credential\n4. **Email Me Results**: pick your Gmail credential and put YOUR email in \"To\" (the AI can only email this address)\n5. Click **Open chat** (bottom of canvas) and try: \"Who hasn't paid yet?\"\n6. Publish when it works",
+        "height": 400,
+        "width": 460
+      },
+      "id": "b1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-420, -160]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Chat",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [120, 0],
+      "webhookId": "b1b2c3d4-aaaa-4000-8000-00000000chat"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "=You are a data assistant for my business. You answer questions about my customer and invoice spreadsheet.\n\nToday's date is {{ $now.toFormat('yyyy-LL-dd') }}.\n\nHow to work:\n1. ALWAYS call the \"Read Customer Data\" tool first to get the current rows. Never guess or invent data.\n2. Filter, count, sum or sort the rows carefully to answer the question. Double-check totals.\n3. Reply in the chat with a short answer, then a clean list or table (name, email, amount, due date, days overdue when relevant).\n4. Only use the \"Email Me Results\" tool when I ask you to email/send the result. Put the full list in the email as a readable plain-text table, with a one-line summary at the top (e.g. \"7 unpaid invoices totalling $4,210\").\n5. After emailing, confirm in chat what you sent.\n\nDefinitions:\n- \"Didn't pay\" / \"unpaid\" / \"outstanding\" = Status is Unpaid or Overdue\n- \"Overdue\" = not paid and Due Date is before today\n\nIf a question can't be answered from the columns available, say so and list which columns exist."
+        }
+      },
+      "id": "b1b2c3d4-0003-4000-8000-000000000003",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [380, 0]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "b1b2c3d4-0004-4000-8000-000000000004",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [200, 240],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 10
+      },
+      "id": "b1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [360, 240]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Reads every row from the customer/invoice spreadsheet. Columns: Customer ID, Name, Email, Invoice Number, Amount, Issue Date, Due Date, Status, Paid Date. Call this before answering any question about customers, invoices or payments.",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Read Customer Data",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [520, 240],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Emails results to the owner (me). Use ONLY when I ask you to email or send something. You choose the subject and the plain-text body; the recipient is fixed.",
+        "sendTo": "you@example.com",
+        "subject": "={{ $fromAI('subject', 'Short, specific subject line, e.g. Unpaid invoices as of today', 'string') }}",
+        "emailType": "text",
+        "message": "={{ $fromAI('message', 'Plain-text email body: one-line summary, then the full list as a readable table', 'string') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Email Me Results",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [680, 240],
+      "credentials": {}
+    }
+  ],
+  "connections": {
+    "Chat": {
+      "main": [[{ "node": "AI Agent", "type": "main", "index": 0 }]]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{ "node": "AI Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Chat Memory": {
+      "ai_memory": [[{ "node": "AI Agent", "type": "ai_memory", "index": 0 }]]
+    },
+    "Read Customer Data": {
+      "ai_tool": [[{ "node": "AI Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "Email Me Results": {
+      "ai_tool": [[{ "node": "AI Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
