@@ -2,7 +2,7 @@
 
 **An n8n automation that turns an invoice spreadsheet into a weekly finance report, payment-reminder drafts, and a chat assistant you can ask "who hasn't paid?"**
 
-[▶ Watch the 90-second demo](DEMO_VIDEO_LINK) · [Portfolio](https://mannatkaur123.github.io)
+[▶ Watch the 90-second demo](https://youtu.be/iD6P85XRZ9E) · [Portfolio](https://mannatkaur123.github.io)
 
 ![Weekly report email](screenshots/email-chart.png)
 
